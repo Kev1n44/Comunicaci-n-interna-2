@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Comunicación Interna: El Viaje del Personaje</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: linear-gradient(145deg, #1a472a 0%, #0e2a1a 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', 'Quicksand', system-ui, -apple-system, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* Contenedor principal del juego */
+        .game-container {
+            background: #2b2b2b;
+            border-radius: 48px;
+            padding: 20px 25px 25px 25px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1);
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 24px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            cursor: grab;
+            background-color: #e9f2e6;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Panel de info */
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 16px;
+            background: #1e1a1aee;
+            backdrop-filter: blur(8px);
+            padding: 8px 20px;
+            border-radius: 60px;
+            color: #f7ecc7;
+            font-weight: bold;
+            gap: 20px;
+        }
+
+        .level-badge {
+            background: #c49a6c;
+            padding: 4px 16px;
+            border-radius: 40px;
+            color: #2d1f0c;
+            font-size: 1rem;
+        }
+
+        .controls-hint {
+            font-size: 0.75rem;
+            background: #00000066;
+            padding: 5px 12px;
+            border-radius: 32px;
+            letter-spacing: 0.5px;
+        }
+
+        button {
+            background: #ffb347;
+            border: none;
+            font-weight: bold;
+            padding: 5px 15px;
+            border-radius: 40px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: 0.1s linear;
+            box-shadow: 0 2px 6px black;
+        }
+
+        button:active {
+            transform: scale(0.96);
+        }
+
+        /* popup personalizado */
+        .custom-popup {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(20, 15, 10, 0.85);
+            backdrop-filter: blur(8px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            font-family: inherit;
+        }
+
+        .popup-card {
+            background: #fef3da;
+            border-radius: 64px;
+            max-width: 340px;
+            width: 80%;
+            padding: 30px 24px 35px;
+            text-align: center;
+            box-shadow: 0 25px 40px black;
+            border: 2px solid #ffcf9a;
+            color: #3a2a1f;
+        }
+
+        .popup-card h2 {
+            font-size: 2rem;
+            margin: 0 0 12px 0;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .popup-card p {
+            font-size: 1.2rem;
+            background: #ffe3b5;
+            padding: 12px;
+            border-radius: 50px;
+            margin: 20px 0;
+        }
+
+        .popup-card button {
+            background: #6b8c42;
+            color: white;
+            font-size: 1.2rem;
+            padding: 10px 28px;
+            border-radius: 40px;
+        }
+    </style>
+</head>
+<body>
+<div id="gameRoot">
+    <div class="game-container">
+        <canvas id="gameCanvas" width="1000" height="500"></canvas>
+        <div class="info-panel">
+            <div class="level-badge" id="levelLabel">Nivel 2: Comunicación interior</div>
+            <div class="controls-hint" id="controlsHint">WASD + F (fuego) | S: bloque | E o - : 🪃</div>
+            <button id="resetGameBtn">🔄 Reiniciar nivel</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function(){
+        // ---------- CANVAS ----------
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Dimensiones fijas
+        const W = 1000, H = 500;
+        canvas.width = W;
+        canvas.height = H;
+
+        // ---------- ESTADOS GLOBALES ----------
+        let currentLevel = 1;          // 1 o 2
+        let gameActive = true;          // si perdió o ganó, desactiva movimientos
+        let winFlag = false;
+        let loseFlag = false;
+        
+        // elementos comunes
+        let player = { x: 80, y: 0, width: 36, height: 36, velX: 0, velY: 0, onGround: true };
+        let isDraggingWord = false;      // solo nivel 1: arrastrar la etiqueta "Personaje"
+        let dragOffsetX = 0, dragOffsetY = 0; // posición al dibujar: esquina X e línea base Y del texto
+        let labelDragGrabDX = 0, labelDragGrabDY = 0;
+        
+        // Elementos nivel 1 específicos
+        let star = { x: W - 90, y: 0, width: 40, height: 40 };   // estrella 🌟
+        let pit = { x: 300, y: H-45, width: 410, height: 20 };     // hueco más largo
+        let leftGround = { x: 0, y: H-45, width: 290, height: 10 };
+        let rightGround = { x: 720, y: H-45, width: 260, height: 10 };
+        let thrownBlock = null;   // emoji pared 🧱 lanzado
+        let blockCooldown = false;
+        let fireballs = [];        // 🔥 disparos
+        let lastFacingDirN1 = 1;   // última dirección horizontal usada en nivel 1
+        
+        // nivel 2 específicos
+        let groundFull = { x: 0, y: H-40, width: W, height: 10 };
+        let fallingObstacles = [];   // { x, y, type, frozen, width, height, emoji }
+        let enemyNadie = { x: W/2 - 25, y: 35, width: 44, height: 44, emoji: '🦉' };
+        let shotsN2 = [];            // disparos direccionales nivel 2
+        let n2BlockCooldown = false; // cargar/lanzar 🧱🪨 en nivel 2
+        let boomerang = null;         // 🪃 (E o -): ida + retorno; puede arrastrar 🧱/🪨
+        let boomerangCooldown = false;
+        let lastHorizFace = 1;        // última dirección horizontal (-1 / 1) para lanzar el boomerang
+        
+        // controles
+        const keys = {
+            ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
+            KeyW: false, KeyA: false, KeyS: false, KeyD: false, KeyF: false,
+            ShootAlt: false
+        };
+        let lastShootDir = { x: 0, y: 0 };
+        let canShootN2 = true;
+        let shootCooldownTimer = 0;
+        let shootQueuedN2 = false;
+        
+        // temporizador caída nivel 2
+        let spawnInterval = null;
+        
+        // referencia al popup activo
+        let activePopup = null;
+        
+        // funciones auxiliares
+        function isShootPressed(){
+            return keys.KeyF || keys.ShootAlt;
+        }
+
+        function isShootKeyEvent(e){
+            // Soporta F y la tecla "<" en distintos layouts de teclado.
+            return e.code === 'KeyF' || e.key === '<' || e.code === 'IntlBackslash';
+        }
+
+        // Guion "-": en teclados ES/LATAM suele dar key "-" con code "Slash" (misma tecla física que "/" en US).
+        function isBoomerangMinusKey(e){
+            const code = e.code;
+            const k = e.key;
+            if(code === 'Minus' || code === 'NumpadSubtract') return true;
+            if(k === '-' || k === '−' || k === '–' || k === '‐') return true;
+            if(code === 'Slash' && (k === '-' || k === '−')) return true;
+            return false;
+        }
+
+        function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh){
+            return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+        }
+
+        function isBoomerangPullingN1Block(){
+            return !!(boomerang && boomerang.phase === 'return' && boomerang.cargo && boomerang.cargo.type === 'n1');
+        }
+
+        function computeBesidePlayerPos(side, bw, bh){
+            const tx = side > 0 ? player.x + player.width + 4 : player.x - bw - 4;
+            const ty = player.y + player.height - bh;
+            return {
+                x: Math.max(8, Math.min(W - bw - 8, tx)),
+                y: ty
+            };
+        }
+
+        function finalizeCargoBesidePlayer(cargo, startDir){
+            if(!cargo) return;
+            const side = startDir;
+            if(cargo.type === 'n1' && thrownBlock){
+                const p = computeBesidePlayerPos(side, thrownBlock.width, thrownBlock.height);
+                thrownBlock.x = p.x;
+                thrownBlock.y = p.y;
+                thrownBlock.isFlying = false;
+                thrownBlock.isCarried = false;
+                thrownBlock.placed = true;
+                thrownBlock.velX = 0;
+                thrownBlock.velY = 0;
+            } else if(cargo.type === 'n2' && cargo.obs){
+                const obs = cargo.obs;
+                const p = computeBesidePlayerPos(side, obs.width, obs.height);
+                obs.x = p.x;
+                obs.y = p.y;
+                obs.frozen = true;
+                obs.velY = 0;
+            }
+        }
+
+        function trySpawnBoomerang(){
+            if(boomerang || !gameActive || winFlag || loseFlag || boomerangCooldown) return;
+            const face = lastHorizFace < 0 ? -1 : 1;
+            boomerang = {
+                x: player.x + player.width/2 - 12,
+                y: player.y + player.height/2 - 12,
+                w: 24, h: 24,
+                dir: face,
+                phase: 'out',
+                distOut: 0,
+                maxOut: 340,
+                speed: 9,
+                cargo: null,
+                startDir: face
+            };
+            boomerangCooldown = true;
+            setTimeout(()=>{ boomerangCooldown = false; }, 520);
+        }
+
+        function updateBoomerang(){
+            if(!boomerang) return;
+            const b = boomerang;
+            const pcx = player.x + player.width/2;
+            const pcy = player.y + player.height/2;
+
+            if(b.phase === 'out'){
+                b.x += b.dir * b.speed;
+                b.distOut += b.speed;
+                let hit = false;
+                if(currentLevel === 1){
+                    if(thrownBlock && !thrownBlock.isCarried){
+                        if(rectsOverlap(b.x, b.y, b.w, b.h, thrownBlock.x, thrownBlock.y, thrownBlock.width, thrownBlock.height)){
+                            b.cargo = { type: 'n1' };
+                            hit = true;
+                        }
+                    }
+                } else {
+                    for(let obs of fallingObstacles){
+                        if(obs.emoji !== '🧱' && obs.emoji !== '🪨') continue;
+                        if(rectsOverlap(b.x, b.y, b.w, b.h, obs.x, obs.y, obs.width, obs.height)){
+                            obs.frozen = true;
+                            obs.velY = 0;
+                            b.cargo = { type: 'n2', obs: obs };
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if(hit || b.distOut >= b.maxOut) b.phase = 'return';
+            }
+
+            if(b.phase === 'return'){
+                let dx = pcx - (b.x + b.w/2);
+                let dy = pcy - (b.y + b.h/2);
+                let len = Math.hypot(dx, dy) || 1;
+                b.x += (dx/len) * b.speed;
+                b.y += (dy/len) * b.speed;
+
+                if(b.cargo){
+                    const side = b.startDir;
+                    const payload = b.cargo.type === 'n1' ? thrownBlock : b.cargo.obs;
+                    if(payload){
+                        const pos = computeBesidePlayerPos(side, payload.width, payload.height);
+                        const ocx = payload.x + payload.width/2;
+                        const ocy = payload.y + payload.height/2;
+                        const tcx = pos.x + payload.width/2;
+                        const tcy = pos.y + payload.height/2;
+                        let rdx = tcx - ocx;
+                        let rdy = tcy - ocy;
+                        let rlen = Math.hypot(rdx, rdy) || 1;
+                        const pullSpeed = 15;
+                        if(rlen > 2){
+                            payload.x += (rdx/rlen) * pullSpeed;
+                            payload.y += (rdy/rlen) * pullSpeed;
+                        } else {
+                            payload.x = pos.x;
+                            payload.y = pos.y;
+                        }
+                        if(b.cargo.type === 'n1' && thrownBlock){
+                            thrownBlock.velX = 0;
+                            thrownBlock.velY = 0;
+                        }
+                    }
+                }
+
+                dx = pcx - (b.x + b.w/2);
+                dy = pcy - (b.y + b.h/2);
+                len = Math.hypot(dx, dy);
+                if(len < 24){
+                    finalizeCargoBesidePlayer(b.cargo, b.startDir);
+                    boomerang = null;
+                }
+            }
+        }
+
+        function removePopup(){
+            if(activePopup && activePopup.parentNode) activePopup.remove();
+            activePopup = null;
+        }
+
+        function createCarriedBlock(){
+            return {
+                x: player.x + player.width/2 - 18,
+                y: player.y - 42,
+                width: 36,
+                height: 36,
+                placed: false,
+                isFlying: false,
+                isCarried: true,
+                velX: 0,
+                velY: 0
+            };
+        }
+
+        function createSideBlock(){
+            return {
+                x: Math.min(player.x + player.width + 8, W - 50),
+                y: player.y + 2,
+                width: 36,
+                height: 36,
+                placed: true,
+                isFlying: false,
+                isCarried: false,
+                velX: 0,
+                velY: 0
+            };
+        }
+
+        // Nivel 1: solo se puede cargar el 🧱 si el personaje está al lado (no a distancia).
+        function isPlayerBesideBlock(block){
+            const maxGap = 20;
+            const px = player.x, py = player.y, pw = player.width, ph = player.height;
+            const bx = block.x, by = block.y, bw = block.width, bh = block.height;
+            const verticalOverlap = (py + ph) > (by + 6) && py < (by + bh - 6);
+            if(!verticalOverlap) return false;
+            const gapRightOfPlayer = bx - (px + pw);
+            const gapLeftOfPlayer = px - (bx + bw);
+            const beside = (gapRightOfPlayer >= -8 && gapRightOfPlayer <= maxGap) ||
+                (gapLeftOfPlayer >= -8 && gapLeftOfPlayer <= maxGap);
+            return beside;
+        }
+
+        function isWallOrStoneN2(obs){
+            return obs.emoji === '🧱' || obs.emoji === '🪨';
+        }
+
+        function isPlayerBesideObs(obs){
+            const maxGap = 20;
+            const px = player.x, py = player.y, pw = player.width, ph = player.height;
+            const bx = obs.x, by = obs.y, bw = obs.width, bh = obs.height;
+            const verticalOverlap = (py + ph) > (by + 6) && py < (by + bh - 6);
+            if(!verticalOverlap) return false;
+            const gapRightOfPlayer = bx - (px + pw);
+            const gapLeftOfPlayer = px - (bx + bw);
+            return (gapRightOfPlayer >= -8 && gapRightOfPlayer <= maxGap) ||
+                (gapLeftOfPlayer >= -8 && gapLeftOfPlayer <= maxGap);
+        }
+
+        function isN2CarryInteractionRange(obs){
+            const px = player.x, py = player.y, pw = player.width, ph = player.height;
+            return isPlayerBesideObs(obs) || rectsOverlap(px, py, pw, ph, obs.x, obs.y, obs.width, obs.height);
+        }
+
+        function triggerN2HitDamage(message){
+            gameActive = false;
+            loseFlag = true;
+            if(spawnInterval) clearInterval(spawnInterval);
+            const msg = message || "Un emoji en caída te golpeó. Reiniciando nivel...";
+            showPopup("💀 Has sido dañado", msg, ()=>{ resetGame(2); }, false);
+        }
+
+        // Nivel 2: pies del personaje apoyados en la cara superior de un obstáculo (roca/muro en movimiento o congelado).
+        function n2PlayerFeetOnObsTop(obs){
+            const feet = player.y + player.height;
+            return feet >= obs.y - 10 && feet <= obs.y + 16;
+        }
+
+        // Solo 🧱/🪨 congelados: misma franja estrecha que en nivel 1 (hay que saltar para quedar arriba).
+        function n2PlayerStandsOnFrozenObsTop(obs){
+            if(!obs.frozen || !isWallOrStoneN2(obs)) return false;
+            const feet = player.y + player.height;
+            const horiz = player.x < obs.x + obs.width && player.x + player.width > obs.x;
+            return horiz && feet >= obs.y - 5 && feet <= obs.y + 12;
+        }
+
+        // Cajas más pequeñas que el rect lógico: el glifo emoji no llena todo el cuadro, evita daño con “hueco” visual.
+        function n2TightPlayerDamageRect(){
+            const inset = 5;
+            return {
+                x: player.x + inset,
+                y: player.y + inset,
+                w: player.width - inset * 2,
+                h: player.height - inset * 2
+            };
+        }
+
+        function n2TightObsDamageRect(obs){
+            const inset = 4;
+            return {
+                x: obs.x + inset,
+                y: obs.y + inset,
+                w: Math.max(6, obs.width - inset * 2),
+                h: Math.max(6, obs.height - inset * 2)
+            };
+        }
+
+        function n2RectsSolidOverlap(ax, ay, aw, ah, bx, by, bw, bh){
+            const ox = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+            const oy = Math.min(ay + ah, by + bh) - Math.max(ay, by);
+            return ox > 0 && oy > 0;
+        }
+
+        // Daño por 🪨/🧱 en caída: solo si hay solape real entre cajas ajustadas (no más grandes que lo visible), encima o lateral.
+        function n2DamageFromMovingWallStone(obs){
+            if(obs.frozen || obs.isCarried || obs.isFlying) return false;
+            if(obs.velY <= 0) return false;
+            if(!isWallOrStoneN2(obs)) return false;
+            if(n2PlayerFeetOnObsTop(obs)) return false;
+            const p = n2TightPlayerDamageRect();
+            const o = n2TightObsDamageRect(obs);
+            return n2RectsSolidOverlap(p.x, p.y, p.w, p.h, o.x, o.y, o.w, o.h);
+        }
+
+        function applyFireballPushToBlock(dir){
+            if(!thrownBlock || thrownBlock.isCarried) return;
+            const nudge = 24;
+            thrownBlock.x += dir * nudge;
+            thrownBlock.x = Math.max(8, Math.min(W - thrownBlock.width - 8, thrownBlock.x));
+            if(thrownBlock.isFlying){
+                thrownBlock.velX += dir * 1.5;
+                return;
+            }
+            const bx = thrownBlock.x, by = thrownBlock.y, bw = thrownBlock.width, bh = thrownBlock.height;
+            const bottom = by + bh;
+            let supported = false;
+            if(Math.abs(bottom - leftGround.y) <= 5 && bx + bw > leftGround.x + 2 && bx < leftGround.x + leftGround.width - 2)
+                supported = true;
+            if(Math.abs(bottom - rightGround.y) <= 5 && bx + bw > rightGround.x + 2 && bx < rightGround.x + rightGround.width - 2)
+                supported = true;
+            if(bottom >= pit.y - 4 && bottom <= pit.y + pit.height + 8 &&
+                bx + bw > pit.x + 2 && bx < pit.x + pit.width - 2){
+                thrownBlock.y = pit.y - bh;
+                supported = true;
+            }
+            if(!supported){
+                thrownBlock.isFlying = true;
+                thrownBlock.placed = false;
+                thrownBlock.velX = dir * 2.5;
+                thrownBlock.velY = -0.6;
+            }
+        }
+        
+        // mostrar popup personalizado
+        function showPopup(title, message, onStart, isWin = false){
+            if(activePopup) removePopup();
+            const popupDiv = document.createElement('div');
+            popupDiv.className = 'custom-popup';
+            popupDiv.innerHTML = `
+                <div class="popup-card">
+                    <h2>${title} ${isWin ? '✨🎉' : '🧭'}</h2>
+                    <p>${message}</p>
+                    <button id="popupActionBtn">${isWin ? 'Continuar' : 'Comenzar'}</button>
+                </div>
+            `;
+            document.body.appendChild(popupDiv);
+            activePopup = popupDiv;
+            const btn = popupDiv.querySelector('#popupActionBtn');
+            btn.addEventListener('click', () => {
+                removePopup();
+                if(onStart) onStart();
+            });
+        }
+        
+        // reset nivel según nivel actual
+        function resetGame(resetLevel = currentLevel){
+            // detener generación nivel2
+            if(spawnInterval) { clearInterval(spawnInterval); spawnInterval = null; }
+            gameActive = true;
+            winFlag = false;
+            loseFlag = false;
+            fireballs = [];
+            shotsN2 = [];
+            fallingObstacles = [];
+            thrownBlock = null;
+            blockCooldown = false;
+            n2BlockCooldown = false;
+            boomerang = null;
+            boomerangCooldown = false;
+            lastHorizFace = 1;
+            
+            if(resetLevel === 1){
+                currentLevel = 1;
+                player = { x: 80, y: H-45-36, width: 36, height: 36, velX: 0, velY: 0, onGround: true };
+                player.y = H-45-36;
+                star.y = H-45-36;
+                // posicionar estrella sobre plataforma derecha
+                star.y = H-45-36;
+                pit = { x: 300, y: H-45, width: 410, height: 20 };
+                leftGround = { x: 0, y: H-45, width: 290, height: 10 };
+                rightGround = { x: 720, y: H-45, width: 260, height: 10 };
+                isDraggingWord = false;
+                // reset de pared lanzada
+                thrownBlock = createSideBlock();
+                lastFacingDirN1 = 1;
+                // reiniciar variables físicas
+                player.velX = 0; player.velY = 0;
+                document.getElementById('levelLabel').innerText = "Nivel 2: Comunicación interior";
+                document.getElementById('controlsHint').innerHTML = "WAD o flechas: Moverte | F o <: Disparar 🔥 | S o ↓: Cargar/Lanzar 🧱 | E o - : Halar muro 🧱";
+                // mostrar popup instrucciones nivel 1
+                showPopup("🎭 Nivel 1", "Lleva a Personaje hasta la meta 🌟<br><br> ⚠️ Si saltas al hueco caerás. Usa S o ↓ para cargar y/o lanzar un bloque 🧱, F o < para disparar y empujar un bloque y E o - para volver a halar un bloque.", () => {
+                    gameActive = true;
+                });
+            } 
+            else if(resetLevel === 2){
+                currentLevel = 2;
+                player = { x: 100, y: H-40-36, width: 36, height: 36, velX: 0, velY: 0, onGround: true };
+                player.y = H-40-36;
+                groundFull = { x: 0, y: H-40, width: W, height: 10 };
+                enemyNadie = { x: W/2 - 30, y: 25, width: 44, height: 44, emoji: '🦉' };
+                fallingObstacles = [];
+                shotsN2 = [];
+                // iniciar lluvia de emojis cada 1.3 segundos
+                if(spawnInterval) clearInterval(spawnInterval);
+                spawnInterval = setInterval(() => {
+                    if(!gameActive || currentLevel !== 2 || winFlag) return;
+                    const type = Math.random() < 0.6 ? '🪨' : '🧱';
+                    const obsW = 32, obsH = 32;
+                    fallingObstacles.push({
+                        x: Math.random() * (W - obsW - 20) + 10,
+                        y: 20,
+                        type: type,
+                        frozen: false,
+                        width: obsW,
+                        height: obsH,
+                        emoji: type,
+                        velY: 1.8,
+                        velX: 0,
+                        isCarried: false,
+                        isFlying: false
+                    });
+                }, 1300);
+                document.getElementById('levelLabel').innerText = "Nivel 2: Nadie me ayuda";
+                document.getElementById('controlsHint').innerHTML = "WAD o flechas: Moverte | F o <: Disparar | S o ↓: Cargar/lanzar 🧱🪨 (solo cuando están congelados) | E o - : para atraer muro o piedra";
+                showPopup("🌧️ Nivel 2", "Creo que todo quiere dañarme y nadie quiere ayudarme.<br><br>💥 Ten cuidado que cuando tocas algo por el lado equivocado, puede hacerte perder el objetivo", () => {
+                    gameActive = true;
+                });
+            }
+        }
+        
+        // pasar al nivel 2 (cuando gana nivel1)
+        function goToLevel2(){
+            if(spawnInterval) clearInterval(spawnInterval);
+            resetGame(2);
+        }
+        
+        // lógica nivel1 actualizar física y colisiones
+        function updateLevel1(){
+            if(!gameActive) return;
+            // Movimiento WASD (solo si no está ganando/perdiendo)
+            if(!winFlag && !loseFlag){
+                let move = 0;
+                if(keys.KeyA || keys.ArrowLeft) move = -1;
+                if(keys.KeyD || keys.ArrowRight) move = 1;
+                if(move !== 0){
+                    lastFacingDirN1 = move;
+                    lastHorizFace = move;
+                }
+                player.velX = move * 3.6;
+                // salto
+                if((keys.KeyW || keys.ArrowUp) && player.onGround){
+                    player.velY = -8.5;
+                    player.onGround = false;
+                }
+                // aplicar gravedad
+                player.velY += 0.5;
+                player.x += player.velX;
+                player.y += player.velY;
+                
+                // límites laterales
+                if(player.x < 20) player.x = 20;
+                if(player.x + player.width > W - 20) player.x = W - player.width - 20;
+                
+                // COLISIONES con suelo izquierdo/derecho y hueco
+                let onPlat = false;
+                // piso izquierdo
+                if(player.y + player.height >= leftGround.y && player.y+player.height <= leftGround.y+15 && player.x+player.width > leftGround.x && player.x < leftGround.x+leftGround.width){
+                    player.y = leftGround.y - player.height;
+                    player.velY = 0;
+                    onPlat = true;
+                }
+                // piso derecho
+                if(player.y + player.height >= rightGround.y && player.y+player.height <= rightGround.y+15 && player.x+player.width > rightGround.x && player.x < rightGround.x+rightGround.width){
+                    player.y = rightGround.y - player.height;
+                    player.velY = 0;
+                    onPlat = true;
+                }
+                // bloque lanzado (🧱): solo te apoyas si saltas y quedan los pies en la cara superior, no al acercarte por un costado.
+                if(thrownBlock && !thrownBlock.isFlying && !thrownBlock.isCarried){
+                    let block = thrownBlock;
+                    const feet = player.y + player.height;
+                    const top = block.y;
+                    if(player.x+player.width > block.x && player.x < block.x+block.width){
+                        if(feet >= top - 5 && feet <= top + 12){
+                            player.y = top - player.height;
+                            player.velY = 0;
+                            onPlat = true;
+                        }
+                    }
+                }
+                // caer al hueco
+                const feetX = player.x + player.width/2;
+                if(!onPlat && player.y+player.height >= pit.y && player.y+player.height <= pit.y+pit.height+5 && feetX > pit.x && feetX < pit.x+pit.width){
+                    // caída al vacío
+                    gameActive = false;
+                    loseFlag = true;
+                    showPopup("💔 Derrota", "¡El personaje cayó al hueco profundo! La comunicación interna se rompió.", () => { resetGame(1); }, false);
+                }
+                
+                player.onGround = onPlat;
+                if(player.onGround) player.velY = 0;
+
+                // 🧱 apoyado: sólido por los lados (saltar o empujar con 🔥 / boomerang); mismo criterio de “encima” que el apoyo.
+                if(thrownBlock && !thrownBlock.isFlying && !thrownBlock.isCarried){
+                    const block = thrownBlock;
+                    const feet = player.y + player.height;
+                    const top = block.y;
+                    const horizOnBlock = player.x+player.width > block.x && player.x < block.x+block.width;
+                    const standsOnTop = horizOnBlock && feet >= top - 5 && feet <= top + 12;
+                    if(!standsOnTop && rectsOverlap(player.x, player.y, player.width, player.height,
+                        block.x, block.y, block.width, block.height)){
+                        const pc = player.x + player.width/2;
+                        const oc = block.x + block.width/2;
+                        if(pc < oc){
+                            player.x = block.x - player.width;
+                        } else {
+                            player.x = block.x + block.width;
+                        }
+                        if(player.x < 20) player.x = 20;
+                        if(player.x + player.width > W - 20) player.x = W - player.width - 20;
+                    }
+                }
+                
+                // Disparar fuego 🔥 con F
+                if(isShootPressed() && !winFlag && !loseFlag){
+                    let cd = fireballs.filter(f => !f.dead).length;
+                    if(cd < 3){
+                        fireballs.push({
+                            x: player.x + player.width/2 - 8,
+                            y: player.y + 10,
+                            w: 16, h: 16,
+                            dir: (player.velX >= 0 ? 1 : -1),
+                            life: true,
+                            dead: false
+                        });
+                    }
+                    keys.KeyF = false; // disparo único
+                    keys.ShootAlt = false; // disparo único
+                }
+                // Actualizar fuego + empujar 🧱 al impactar (nivel 1)
+                for(let i=0; i<fireballs.length; i++){
+                    let f = fireballs[i];
+                    f.x += f.dir * 8;
+                    if(f.x > W || f.x + f.w < 0) f.dead=true;
+                    if(!f.dead && thrownBlock && !thrownBlock.isCarried){
+                        if(f.x < thrownBlock.x + thrownBlock.width && f.x + f.w > thrownBlock.x &&
+                           f.y < thrownBlock.y + thrownBlock.height && f.y + f.h > thrownBlock.y){
+                            f.dead = true;
+                            applyFireballPushToBlock(f.dir);
+                        }
+                    }
+                }
+                fireballs = fireballs.filter(f=>!f.dead);
+                
+                // Bloque cargado sigue al personaje hasta que se lance
+                if(thrownBlock && thrownBlock.isCarried){
+                    thrownBlock.x = player.x + player.width/2 - thrownBlock.width/2;
+                    thrownBlock.y = player.y - 42;
+                    thrownBlock.velX = 0;
+                    thrownBlock.velY = 0;
+                }
+                
+                // Lógica bloque S: cargar (solo si estás al lado) o lanzar
+                if((keys.KeyS || keys.ArrowDown) && !blockCooldown && !winFlag && !loseFlag){
+                    let handled = false;
+                    if(!thrownBlock){
+                        thrownBlock = createSideBlock();
+                        blockCooldown = true;
+                        setTimeout(()=>{ blockCooldown=false; }, 350);
+                        handled = true;
+                    } else if(thrownBlock.isCarried){
+                        // lanzar bloque que está cargando arriba
+                        thrownBlock.isCarried = false;
+                        thrownBlock.isFlying = true;
+                        thrownBlock.placed = false;
+                        thrownBlock.x = player.x + player.width/2 - thrownBlock.width/2;
+                        thrownBlock.y = player.y - 10;
+                        thrownBlock.velX = lastFacingDirN1 * 7;
+                        thrownBlock.velY = -3.2;
+                        blockCooldown = true;
+                        setTimeout(()=>{ blockCooldown=false; }, 600);
+                        handled = true;
+                    } else if(!thrownBlock.isFlying && !thrownBlock.isCarried){
+                        if(isPlayerBesideBlock(thrownBlock)){
+                            thrownBlock.isCarried = true;
+                            thrownBlock.isFlying = false;
+                            thrownBlock.placed = false;
+                            thrownBlock.velX = 0;
+                            thrownBlock.velY = 0;
+                            blockCooldown = true;
+                            setTimeout(()=>{ blockCooldown=false; }, 350);
+                            handled = true;
+                        }
+                    }
+                    if(handled){
+                        keys.KeyS = false;
+                        keys.ArrowDown = false;
+                    }
+                }
+                // actualizar bloque lanzado
+                if(thrownBlock && thrownBlock.isFlying && !isBoomerangPullingN1Block()){
+                    thrownBlock.x += thrownBlock.velX;
+                    thrownBlock.y += thrownBlock.velY;
+                    thrownBlock.velY += 0.4;
+                    // colisión con suelo o plataforma
+                    let landY = leftGround.y - thrownBlock.height;
+                    if(thrownBlock.y+thrownBlock.height >= leftGround.y && thrownBlock.x+thrownBlock.width > leftGround.x && thrownBlock.x < leftGround.x+leftGround.width){
+                        thrownBlock.y = leftGround.y - thrownBlock.height;
+                        thrownBlock.isFlying = false;
+                        thrownBlock.velX = 0; thrownBlock.velY=0;
+                        thrownBlock.placed = true;
+                        thrownBlock.isCarried = false;
+                    }
+                    if(thrownBlock.y+thrownBlock.height >= rightGround.y && thrownBlock.x+thrownBlock.width > rightGround.x && thrownBlock.x < rightGround.x+rightGround.width){
+                        thrownBlock.y = rightGround.y - thrownBlock.height;
+                        thrownBlock.isFlying = false;
+                        thrownBlock.placed = true;
+                        thrownBlock.isCarried = false;
+                        thrownBlock.velX = 0;
+                        thrownBlock.velY = 0;
+                    }
+                    if(thrownBlock.y+thrownBlock.height >= pit.y && thrownBlock.y+thrownBlock.height <= pit.y+pit.height+10 && thrownBlock.x+thrownBlock.width > pit.x && thrownBlock.x < pit.x+pit.width){
+                        // se posa en el hueco como puente
+                        thrownBlock.y = pit.y - thrownBlock.height;
+                        thrownBlock.isFlying = false;
+                        thrownBlock.placed = true;
+                        thrownBlock.isCarried = false;
+                        thrownBlock.velX = 0;
+                        thrownBlock.velY = 0;
+                    }
+                    if(thrownBlock.y > H) thrownBlock = createSideBlock();
+                }
+            }
+            
+            // ***** ARRASTRAR LA PALABRA "Personaje" *****
+            // chequeo de victoria: colisión entre etiqueta arrastrada y estrella
+            // la etiqueta es un rectángulo que se mueve con el mouse mientras se arrastra, pero siempre relativo a la posición del personaje si no se arrastra?
+            // La mecánica: "arrastrar la palabra Personaje" que está sobre el emoji. Para simplificar, dibujamos la palabra sobre el personaje,
+            // pero si el usuario hace clic y arrastra sobre esa palabra, movemos un rectángulo "draggedLabel". La victoria ocurre cuando ese rectángulo suelto colisiona con estrella.
+            // Mientras no se arrastra, la palabra sigue al personaje. Si arrastras, la palabra se independiza.
+            let labelRect = { x: player.x+3, y: player.y-24, w: 76, h: 18 };
+            if(!isDraggingWord){
+                labelRect = { x: player.x+3, y: player.y-24, w: 76, h: 18 };
+            } else {
+                labelRect = { x: dragOffsetX, y: dragOffsetY - 14, w: 76, h: 18 };
+            }
+            
+            // condición victoria nivel1: soltar palabra sobre estrella y colisión
+            if(currentLevel === 1 && !winFlag && gameActive && !loseFlag){
+                if(!isDraggingWord){
+                    if(labelRect.x < star.x+star.width && labelRect.x+labelRect.w > star.x && labelRect.y < star.y+star.height && labelRect.y+labelRect.h > star.y){
+                        winFlag = true;
+                        gameActive = false;
+                        showPopup("🏆 ¡Victoria!", "Has conectado al Personaje con su comunicación interior. Pasas al Nivel 2.", () => { goToLevel2(); }, true);
+                    }
+                }
+            }
+        }
+        
+        // Nivel 2 actualización
+        function updateLevel2(){
+            if(!gameActive) return;
+            if(winFlag) return;
+            
+            // Detectar dirección activa (WASD o flechas) para apuntar/disparar.
+            let aimDirX = 0, aimDirY = 0;
+            if(keys.ArrowLeft || keys.KeyA) aimDirX = -1;
+            if(keys.ArrowRight || keys.KeyD) aimDirX = 1;
+            if(keys.ArrowUp || keys.KeyW) aimDirY = -1;
+            if(keys.ArrowDown || keys.KeyS) aimDirY = 1;
+            const aimingAndShooting = isShootPressed() && (aimDirX !== 0 || aimDirY !== 0);
+
+            // movimiento izquierda/derecha y salto
+            let move = 0;
+            if(!aimingAndShooting){
+                if(keys.KeyA || keys.ArrowLeft) move = -1;
+                if(keys.KeyD || keys.ArrowRight) move = 1;
+            }
+            if(move !== 0) lastHorizFace = move;
+            player.velX = move * 3.6;
+            if(!aimingAndShooting && (keys.KeyW || keys.ArrowUp) && player.onGround){
+                player.velY = -9;
+                player.onGround = false;
+            }
+            player.velY += 0.5;
+            player.x += player.velX;
+            player.y += player.velY;
+            if(player.x < 10) player.x = 10;
+            if(player.x + player.width > W-10) player.x = W-player.width-10;
+
+            // actualizar objetos que caen (posiciones); soporte y daño se resuelven después
+            for(let i=0; i<fallingObstacles.length; i++){
+                let obs = fallingObstacles[i];
+                if(obs.isCarried){
+                    obs.x = player.x + player.width/2 - obs.width/2;
+                    obs.y = player.y - 42;
+                    obs.velX = 0;
+                    obs.velY = 0;
+                    continue;
+                }
+                if(obs.isFlying){
+                    obs.x += obs.velX;
+                    obs.y += obs.velY;
+                    obs.velY += 0.4;
+                    let landed = false;
+                    if(obs.y+obs.height >= groundFull.y && obs.y+obs.height <= groundFull.y+18 &&
+                        obs.x+obs.width > groundFull.x+2 && obs.x < groundFull.x+groundFull.width-2){
+                        obs.y = groundFull.y - obs.height;
+                        landed = true;
+                    } else {
+                        for(let j=0; j<fallingObstacles.length; j++){
+                            let o2 = fallingObstacles[j];
+                            if(o2 === obs || o2.isCarried || o2.isFlying || !o2.frozen) continue;
+                            if(obs.y+obs.height >= o2.y && obs.y+obs.height <= o2.y+o2.height+14 &&
+                                obs.x+obs.width > o2.x+2 && obs.x < o2.x+o2.width-2){
+                                obs.y = o2.y - obs.height;
+                                landed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if(landed){
+                        obs.isFlying = false;
+                        obs.velX = 0;
+                        obs.velY = 0;
+                        obs.frozen = true;
+                    }
+                    if(obs.y > H+80){ fallingObstacles.splice(i,1); i--; continue; }
+                    continue;
+                }
+                if(!obs.frozen){
+                    obs.y += obs.velY;
+                }
+                if(obs.y+obs.height > H+50) { fallingObstacles.splice(i,1); i--; continue; }
+            }
+
+            // Soporte: plataformas congeladas, montaje sobre 🪨/🧱 en caída y suelo (un solo borde superior).
+            let bestSupportTop = -Infinity;
+            const px = player.x, py = player.y, pw = player.width, ph = player.height;
+            const feet = py + ph;
+            for(let k=0; k<fallingObstacles.length; k++){
+                let obs = fallingObstacles[k];
+                if(obs.isCarried || obs.isFlying) continue;
+                const horiz = px < obs.x+obs.width && px+pw > obs.x;
+                if(!horiz) continue;
+                if(obs.frozen){
+                    if(feet >= obs.y - 5 && feet <= obs.y + 12){
+                        bestSupportTop = Math.max(bestSupportTop, obs.y);
+                    }
+                } else if(isWallOrStoneN2(obs)){
+                    if(n2PlayerFeetOnObsTop(obs)){
+                        const obstructionBottom = obs.y + obs.height;
+                        const platformTop = obstructionBottom < groundFull.y ? obs.y : groundFull.y;
+                        bestSupportTop = Math.max(bestSupportTop, platformTop);
+                    }
+                }
+            }
+            if(feet >= groundFull.y - 2){
+                bestSupportTop = Math.max(bestSupportTop, groundFull.y);
+            }
+            if(bestSupportTop !== -Infinity){
+                player.y = bestSupportTop - ph;
+                player.velY = 0;
+                player.onGround = true;
+            } else {
+                player.onGround = false;
+            }
+
+            // 🧱🪨 congelados: cuerpo sólido por los lados; solo se sube saltando (franja de apoyo sobre la cara superior).
+            for(let k=0; k<fallingObstacles.length; k++){
+                let obs = fallingObstacles[k];
+                if(!obs.frozen || obs.isCarried || obs.isFlying || !isWallOrStoneN2(obs)) continue;
+                if(n2PlayerStandsOnFrozenObsTop(obs)) continue;
+                const px = player.x, py = player.y, pw = player.width, ph = player.height;
+                if(!rectsOverlap(px, py, pw, ph, obs.x, obs.y, obs.width, obs.height)) continue;
+                const pc = px + pw/2;
+                const oc = obs.x + obs.width/2;
+                if(pc < oc){
+                    player.x = obs.x - pw;
+                } else {
+                    player.x = obs.x + obs.width;
+                }
+                if(player.x < 10) player.x = 10;
+                if(player.x + player.width > W - 10) player.x = W - pw - 10;
+            }
+
+            // Daño solo con contacto real (cajas ajustadas al emoji), caída encima o toque lateral al caer.
+            for(let k=0; k<fallingObstacles.length; k++){
+                if(n2DamageFromMovingWallStone(fallingObstacles[k])){
+                    triggerN2HitDamage("Una roca 🪨 o un muro 🧱 en caída te golpeó al contacto. Reiniciando nivel...");
+                    return;
+                }
+            }
+
+            // Cargar / lanzar 🧱🪨 (solo congelados a la par; si intentas cargar uno cayendo → daño)
+            if(!aimingAndShooting && (keys.KeyS || keys.ArrowDown) && !n2BlockCooldown && gameActive && !loseFlag){
+                const carriedNow = fallingObstacles.find(o => o.isCarried);
+                if(carriedNow){
+                    carriedNow.isCarried = false;
+                    carriedNow.isFlying = true;
+                    carriedNow.frozen = true;
+                    carriedNow.x = player.x + player.width/2 - carriedNow.width/2;
+                    carriedNow.y = player.y - 10;
+                    carriedNow.velX = lastHorizFace * 7;
+                    carriedNow.velY = -3.2;
+                    n2BlockCooldown = true;
+                    setTimeout(()=>{ n2BlockCooldown = false; }, 600);
+                    keys.KeyS = false;
+                    keys.ArrowDown = false;
+                } else {
+                    const candidates = fallingObstacles.filter(o =>
+                        isWallOrStoneN2(o) && !o.isCarried && !o.isFlying && isN2CarryInteractionRange(o)
+                    );
+                    if(candidates.length > 0){
+                        if(candidates.some(o => !o.frozen)){
+                            triggerN2HitDamage();
+                            keys.KeyS = false;
+                            keys.ArrowDown = false;
+                            return;
+                        }
+                        let pick = candidates[0];
+                        let bestD = Infinity;
+                        const pcx = player.x + player.width/2, pcy = player.y + player.height/2;
+                        for(let o of candidates){
+                            const d = Math.hypot(o.x+o.width/2-pcx, o.y+o.height/2-pcy);
+                            if(d < bestD){ bestD = d; pick = o; }
+                        }
+                        pick.isCarried = true;
+                        pick.frozen = true;
+                        pick.velY = 0;
+                        pick.velX = 0;
+                        n2BlockCooldown = true;
+                        setTimeout(()=>{ n2BlockCooldown = false; }, 350);
+                        keys.KeyS = false;
+                        keys.ArrowDown = false;
+                    }
+                }
+            }
+            
+            // Disparo nivel 2: F + botón direccional (flechas o WASD)
+            let shootNow = false;
+            let shootDirX = 0, shootDirY = 0;
+            let dirX = aimDirX, dirY = aimDirY;
+
+            // Si hay dirección, guardamos la última para usarla al disparar.
+            if(dirX !== 0 || dirY !== 0){
+                if(Math.abs(dirX) >= Math.abs(dirY)){
+                    lastShootDir.x = dirX;
+                    lastShootDir.y = 0;
+                } else {
+                    lastShootDir.x = 0;
+                    lastShootDir.y = dirY;
+                }
+            }
+
+            // Dispara cuando se pulsa F con dirección o cuando F ya está presionada
+            // y luego se añade una dirección.
+            if(shootQueuedN2 && (lastShootDir.x !== 0 || lastShootDir.y !== 0)){
+                shootNow = true;
+                shootDirX = lastShootDir.x;
+                shootDirY = lastShootDir.y;
+            }
+            if(shootNow && canShootN2 && gameActive){
+                shotsN2.push({
+                    x: player.x+player.width/2-6,
+                    y: player.y+player.height/2-6,
+                    w: 14, h: 14,
+                    dirX: shootDirX, dirY: shootDirY,
+                    life: true
+                });
+                canShootN2 = false;
+                shootQueuedN2 = false;
+                setTimeout(()=>{ canShootN2 = true; }, 400);
+            }
+            // mover disparos
+            for(let i=0; i<shotsN2.length; i++){
+                let s = shotsN2[i];
+                s.x += s.dirX * 9;
+                s.y += s.dirY * 9;
+                if(s.x<-50 || s.x>W+50 || s.y<-50 || s.y>H+50) { shotsN2.splice(i,1); i--; continue; }
+                // colisión con obstáculos
+                let hit = false;
+                for(let j=0; j<fallingObstacles.length; j++){
+                    let obs = fallingObstacles[j];
+                    if(s.x < obs.x+obs.width && s.x+s.w > obs.x && s.y < obs.y+obs.height && s.y+s.h > obs.y){
+                        // congelar obstáculo si no está congelado
+                        if(!obs.frozen){
+                            obs.frozen = true;
+                            obs.velY = 0;
+                            hit = true;
+                            break;
+                        } else { hit = true; break; }
+                    }
+                }
+                if(hit){ shotsN2.splice(i,1); i--; }
+            }
+            
+            // victoria: colisión con el emoji "nadie" arriba
+            if(!winFlag && gameActive){
+                if(player.x < enemyNadie.x+enemyNadie.width && player.x+player.width > enemyNadie.x && player.y < enemyNadie.y+enemyNadie.height && player.y+player.height > enemyNadie.y){
+                    winFlag = true;
+                    gameActive = false;
+                    if(spawnInterval) clearInterval(spawnInterval);
+                    showPopup("🌟 Victoria Interior", "¡Has llegado hasta 'nadie' y has dado a todo un nuevo significado! Fin del juego.", () => {
+                        resetGame(1);
+                    }, true);
+                }
+            }
+        }
+        
+        // ---------- EVENTOS MOUSE (arrastre palabra) NIVEL 1 ----------
+        let mouseDownOnLabel = false;
+        function handleMouseDown(e){
+            if(currentLevel !== 1) return;
+            if(!gameActive || winFlag || loseFlag) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width/rect.width;
+            const scaleY = canvas.height/rect.height;
+            let mouseX = (e.clientX - rect.left)*scaleX;
+            let mouseY = (e.clientY - rect.top)*scaleY;
+            let labelX = player.x+3, labelY = player.y-24;
+            if(!isDraggingWord){
+                if(mouseX > labelX && mouseX < labelX+76 && mouseY > labelY && mouseY < labelY+18){
+                    mouseDownOnLabel = true;
+                    labelDragGrabDX = mouseX - (player.x+5);
+                    labelDragGrabDY = mouseY - (player.y-10);
+                    e.preventDefault();
+                }
+            }
+        }
+        function handleMouseMove(e){
+            if(currentLevel !== 1) return;
+            if(!gameActive || winFlag || loseFlag) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width/rect.width;
+            const scaleY = canvas.height/rect.height;
+            let mouseX = (e.clientX - rect.left)*scaleX;
+            let mouseY = (e.clientY - rect.top)*scaleY;
+            if(mouseDownOnLabel){
+                if(!isDraggingWord) isDraggingWord = true;
+                dragOffsetX = mouseX - labelDragGrabDX;
+                dragOffsetY = mouseY - labelDragGrabDY;
+                e.preventDefault();
+            }
+        }
+        function handleMouseUp(e){
+            if(currentLevel !== 1) return;
+            if(mouseDownOnLabel){
+                mouseDownOnLabel = false;
+                if(isDraggingWord){
+                    isDraggingWord = false;
+                    // comprobar si al soltar colisiona con estrella (victoria)
+                    let dropRect = { x: dragOffsetX, y: dragOffsetY - 14, w: 76, h: 18 };
+                    if(dropRect.x < star.x+star.width && dropRect.x+dropRect.w > star.x && dropRect.y < star.y+star.height && dropRect.y+dropRect.h > star.y){
+                        if(!winFlag && gameActive){
+                            winFlag = true;
+                            gameActive = false;
+                            showPopup("¡🏆 Victoria!", "Has conectado al Personaje con su comunicación interior. Pasas al Nivel 2.", () => { goToLevel2(); }, true);
+                        }
+                    }
+                }
+            }
+        }
+        
+        // Dibujo
+        function draw(){
+            ctx.clearRect(0,0,W,H);
+            // fondos
+            ctx.fillStyle = "#c2e0c0";
+            ctx.fillRect(0,0,W,H);
+            if(currentLevel === 1){
+                ctx.fillStyle = "#7b5a3b";
+                ctx.fillRect(leftGround.x, leftGround.y, leftGround.width, leftGround.height);
+                ctx.fillRect(rightGround.x, rightGround.y, rightGround.width, rightGround.height);
+                ctx.fillStyle = "#4a2e1e";
+                ctx.fillRect(pit.x, pit.y, pit.width, pit.height);
+                ctx.fillStyle = "#986b3e";
+                ctx.fillRect(pit.x, pit.y-5, pit.width, 5);
+                // estrella + meta
+                ctx.font = "38px 'Segoe UI Emoji'";
+                ctx.fillText("🌟", star.x, star.y+32);
+                ctx.font = "bold 13px monospace";
+                ctx.fillStyle = "#2d2b1c";
+                ctx.fillText("Meta", star.x+5, star.y-10);
+                // pared lanzada
+                if(thrownBlock){
+                    ctx.font = "34px 'Segoe UI Emoji'";
+                    ctx.fillText("🧱", thrownBlock.x, thrownBlock.y+28);
+                }
+                // fuego
+                for(let f of fireballs){
+                    ctx.font = "24px 'Segoe UI Emoji'";
+                    ctx.fillText("🔥", f.x, f.y+12);
+                }
+                if(boomerang){
+                    ctx.font = "28px 'Segoe UI Emoji'";
+                    ctx.fillText("🪃", boomerang.x, boomerang.y + 22);
+                }
+                // personaje
+                ctx.font = "42px 'Segoe UI Emoji'";
+                ctx.fillText("🧍🏼", player.x, player.y+32);
+                // "Personaje" sobre el emoji (arrastrable en nivel 1; sin rectángulo, mismo estilo que "nadie")
+                ctx.font = "bold 13px monospace";
+                ctx.fillStyle = "#2d2b1c";
+                let labelX = (isDraggingWord) ? dragOffsetX : player.x+5;
+                let labelBaseline = (isDraggingWord) ? dragOffsetY : player.y-10;
+                ctx.fillText("Personaje", labelX, labelBaseline);
+            }
+            else { // nivel2
+                ctx.fillStyle = "#6f4f37";
+                ctx.fillRect(groundFull.x, groundFull.y, groundFull.width, groundFull.height);
+                ctx.font = "40px 'Segoe UI Emoji'";
+                ctx.fillText("🦉", enemyNadie.x, enemyNadie.y+32);
+                ctx.font = "bold 13px monospace";
+                ctx.fillStyle = "#2d2b1c";
+                ctx.fillText("nadie", enemyNadie.x+5, enemyNadie.y-3);
+                for(let obs of fallingObstacles){
+                    // Asegura que los emojis siempre se dibujen totalmente opacos.
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = "#000";
+                    ctx.font = "34px 'Segoe UI Emoji'";
+                    ctx.fillText(obs.emoji, obs.x, obs.y+28);
+                    if(obs.frozen){
+                        ctx.fillStyle = "#aae0ffaa";
+                        ctx.fillRect(obs.x-2, obs.y-2, obs.width+4, 8);
+                    }
+                }
+                ctx.globalAlpha = 1;
+                for(let s of shotsN2){
+                    ctx.fillStyle = "#ff884d";
+                    ctx.beginPath();
+                    ctx.arc(s.x+7, s.y+7, 9, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = "orange";
+                    ctx.font = "18px emoji";
+                    ctx.fillText("💥", s.x+2, s.y+12);
+                }
+                if(boomerang){
+                    ctx.font = "28px 'Segoe UI Emoji'";
+                    ctx.fillText("🪃", boomerang.x, boomerang.y + 22);
+                }
+                ctx.font = "42px 'Segoe UI Emoji'";
+                ctx.fillText("🧍🏼", player.x, player.y+32);
+                ctx.font = "bold 13px monospace";
+                ctx.fillStyle = "#2d2b1c";
+                ctx.fillText("Personaje", player.x+5, player.y-10);
+            }
+        }
+        
+        // game loop
+        function gameLoop(){
+            if(currentLevel === 1 && gameActive && !winFlag && !loseFlag) updateLevel1();
+            if(currentLevel === 2 && gameActive && !winFlag && !loseFlag) updateLevel2();
+            if(boomerang){
+                if(gameActive && !winFlag && !loseFlag) updateBoomerang();
+                else boomerang = null;
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // eventos teclado
+        window.addEventListener('keydown', (e) => {
+            let code = e.code;
+            if(keys.hasOwnProperty(code)) keys[code] = true;
+            if(!e.repeat && (code === 'KeyE' || isBoomerangMinusKey(e))){
+                trySpawnBoomerang();
+                e.preventDefault();
+            }
+            if(code === 'KeyS') e.preventDefault();
+            if(code === 'ArrowDown') e.preventDefault();
+            if(isShootKeyEvent(e)){
+                if(code === 'KeyF') keys.KeyF = true;
+                else keys.ShootAlt = true;
+                shootQueuedN2 = true;
+                e.preventDefault();
+            }
+            // Si F está mantenida y se presiona dirección después, encola disparo.
+            if(isShootPressed() && (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD')){
+                shootQueuedN2 = true;
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            let code = e.code;
+            if(keys.hasOwnProperty(code)) keys[code] = false;
+            if(isShootKeyEvent(e)){
+                if(code === 'KeyF') keys.KeyF = false;
+                else keys.ShootAlt = false;
+                shootQueuedN2 = false;
+            }
+        });
+        canvas.addEventListener('mousedown', handleMouseDown);
+        canvas.addEventListener('mousemove', handleMouseMove);
+        canvas.addEventListener('mouseup', handleMouseUp);
+        document.getElementById('resetGameBtn').addEventListener('click', () => {
+            if(spawnInterval) clearInterval(spawnInterval);
+            resetGame(currentLevel);
+        });
+        
+        // inicio nivel 1 con popup
+        resetGame(1);
+        gameLoop();
+    })();
+</script>
+</body>
+</html>
